@@ -14,6 +14,7 @@ import {
   type UsgsFeature,
   parseEmscFeatures,
   parseIgcUpHtml,
+  parseIgcXMarkdown,
   parseUsgsFeatures,
 } from './src/utils/seismicClassifier.ts';
 
@@ -38,7 +39,7 @@ async function fetchIgcUpEvents(): Promise<{ events: SeismicEvent[]; status: Age
       signal: controller.signal,
       cache: 'no-store',
       headers: {
-        'User-Agent': 'SismoAlerta-Monitor/1.2 (+https://geociencias.up.ac.pa/)',
+        'User-Agent': 'SismoAlerta-Monitor/1.3 (+https://geociencias.up.ac.pa/)',
         Accept: 'text/html,application/xhtml+xml',
         'Cache-Control': 'no-cache',
       },
@@ -71,6 +72,56 @@ async function fetchIgcUpEvents(): Promise<{ events: SeismicEvent[]; status: Age
         count: 0,
         lastUpdated: fetchedAt,
         error: err instanceof Error ? err.message : 'Error de conexión con IGC-UP',
+      },
+    };
+  }
+}
+
+async function fetchIgcXEvents(): Promise<{ events: SeismicEvent[]; status: AgencyStatus }> {
+  const fetchedAt = Date.now();
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8500);
+    const res = await fetch('https://r.jina.ai/https://x.com/igcpanamaup', {
+      signal: controller.signal,
+      cache: 'no-store',
+      headers: {
+        'User-Agent': 'GeoAlert-pa/1.3 (+https://x.com/igcpanamaup)',
+        Accept: 'text/plain, text/markdown',
+        'Cache-Control': 'no-cache',
+      },
+    });
+    clearTimeout(timer);
+
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+
+    const markdown = await res.text();
+    const events = parseIgcXMarkdown(markdown);
+    if (events.length === 0) {
+      throw new Error('Sin boletines sísmicos detectados en @igcpanamaup');
+    }
+
+    return {
+      events,
+      status: {
+        source: 'IGC-X',
+        ok: true,
+        count: events.length,
+        lastUpdated: fetchedAt,
+        mode: 'live',
+      },
+    };
+  } catch (err) {
+    return {
+      events: [],
+      status: {
+        source: 'IGC-X',
+        ok: false,
+        count: 0,
+        lastUpdated: fetchedAt,
+        error: err instanceof Error ? err.message : 'Error de conexión con @igcpanamaup',
       },
     };
   }
@@ -109,7 +160,7 @@ async function fetchUsgsEvents(
     const res = await fetch(url, {
       signal: controller.signal,
       cache: 'no-store',
-      headers: { 'User-Agent': 'SismoAlerta-Monitor/1.2' },
+      headers: { 'User-Agent': 'SismoAlerta-Monitor/1.3' },
     });
     clearTimeout(timer);
 
@@ -176,7 +227,7 @@ async function fetchEmscEvents(
     const res = await fetch(url, {
       signal: controller.signal,
       cache: 'no-store',
-      headers: { 'User-Agent': 'SismoAlerta-Monitor/1.2' },
+      headers: { 'User-Agent': 'SismoAlerta-Monitor/1.3' },
     });
     clearTimeout(timer);
 
@@ -248,12 +299,15 @@ async function startServer() {
       const minMagParam = Math.max(0, Math.min(10, Number(req.query.minMag) || 0));
       const daysParam = Math.max(1, Math.min(365, Number(req.query.days) || 7));
 
-      const sourcesRaw = typeof req.query.sources === 'string' ? req.query.sources : 'IGC-UP,USGS,EMSC';
+      const sourcesRaw = typeof req.query.sources === 'string' ? req.query.sources : 'IGC-UP,IGC-X,USGS,EMSC';
       const requestedSources = new Set<SeismicAgency>(
         sourcesRaw
           .split(',')
           .map((s) => s.trim().toUpperCase())
-          .filter((s): s is SeismicAgency => s === 'IGC-UP' || s === 'USGS' || s === 'EMSC')
+          .filter(
+            (s): s is SeismicAgency =>
+              s === 'IGC-UP' || s === 'IGC-X' || s === 'USGS' || s === 'EMSC'
+          )
       );
 
       let startDateMs = Date.now() - daysParam * 24 * 60 * 60 * 1000;
@@ -290,6 +344,9 @@ async function startServer() {
       const tasks: Array<Promise<{ events: SeismicEvent[]; status: AgencyStatus }>> = [];
       if (requestedSources.has('IGC-UP')) {
         tasks.push(fetchIgcUpEvents());
+      }
+      if (requestedSources.has('IGC-X')) {
+        tasks.push(fetchIgcXEvents());
       }
       if (requestedSources.has('USGS')) {
         tasks.push(fetchUsgsEvents(startIso, endIso, minMagParam, scopeParam));

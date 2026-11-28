@@ -1,4 +1,4 @@
-export type SeismicAgency = 'IGC-UP' | 'USGS' | 'EMSC';
+export type SeismicAgency = 'IGC-UP' | 'IGC-X' | 'USGS' | 'EMSC';
 
 export type SeverityLevel = 'BAJO' | 'MODERADO' | 'ALTO' | 'CRITICO';
 

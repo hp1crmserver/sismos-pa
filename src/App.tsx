@@ -19,10 +19,12 @@ import SelectedEventPanel from './components/SelectedEventPanel';
 import type {
   AgencyStatus,
   AudioAlertSettings,
+  BulletinType,
   EsriLayerId,
   RegionScope,
   SeismicAgency,
   SeismicEvent,
+  SeverityLevel,
   ThemeMode,
   WorkspaceTab,
 } from './types/seismic';
@@ -31,7 +33,7 @@ import { exportSingleEventPdf } from './utils/pdfExporter';
 import { fetchSeismicFeedClient } from './utils/seismicClient';
 import { BULLETIN_LABEL, SEVERITY_META, formatPanamaDateTime } from './utils/seismicFormat';
 
-const ALL_AGENCIES: SeismicAgency[] = ['IGC-UP', 'USGS', 'EMSC'];
+const ALL_AGENCIES: SeismicAgency[] = ['IGC-UP', 'IGC-X', 'USGS', 'EMSC'];
 
 function getDefaultDates(daysBack: number): { start: string; end: string } {
   const end = new Date();
@@ -102,6 +104,11 @@ export default function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lastSyncAt, setLastSyncAt] = useState<number | null>(null);
   const [dismissedBannerId, setDismissedBannerId] = useState<string | null>(null);
+
+  // Monitor feed & map shared filters
+  const [feedSearchTerm, setFeedSearchTerm] = useState<string>('');
+  const [feedBulletinFilter, setFeedBulletinFilter] = useState<BulletinType | 'ALL'>('ALL');
+  const [feedSeverityFilter, setFeedSeverityFilter] = useState<SeverityLevel | 'ALL'>('ALL');
 
   // Audio & visual notification state
   const [audioSettings, setAudioSettings] = useState<AudioAlertSettings>({
@@ -304,12 +311,53 @@ export default function App() {
     return candidate;
   }, [events, dismissedBannerId]);
 
+  const filteredMonitorEvents = useMemo(() => {
+    const q = feedSearchTerm.trim().toLowerCase();
+    return events.filter((ev) => {
+      if (feedBulletinFilter !== 'ALL' && ev.bulletinType !== feedBulletinFilter) return false;
+      if (feedSeverityFilter !== 'ALL' && ev.severity !== feedSeverityFilter) return false;
+      if (q) {
+        const matchPlace = ev.place.toLowerCase().includes(q);
+        const matchSource = ev.source.toLowerCase().includes(q);
+        const matchRegion = ev.regionCategory.toLowerCase().includes(q);
+        if (!matchPlace && !matchSource && !matchRegion) return false;
+      }
+      return true;
+    });
+  }, [events, feedSearchTerm, feedBulletinFilter, feedSeverityFilter]);
+
+  const selectedMonitorEvent = useMemo(() => {
+    if (selectedEvent && filteredMonitorEvents.some((ev) => ev.id === selectedEvent.id)) {
+      return selectedEvent;
+    }
+    return filteredMonitorEvents[0] ?? null;
+  }, [selectedEvent, filteredMonitorEvents]);
+
+  const resetFeedFilters = useCallback(() => {
+    setFeedSearchTerm('');
+    setFeedBulletinFilter('ALL');
+    setFeedSeverityFilter('ALL');
+  }, []);
+
   const handleOpenGeneratorForEvent = (ev: SeismicEvent) => {
     setSelectedEvent(ev);
     setActiveTab('generator');
   };
 
   const handleViewOnMap = (ev: SeismicEvent) => {
+    const q = feedSearchTerm.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      ev.place.toLowerCase().includes(q) ||
+      ev.source.toLowerCase().includes(q) ||
+      ev.regionCategory.toLowerCase().includes(q);
+    if (!matchesSearch) setFeedSearchTerm('');
+    if (feedBulletinFilter !== 'ALL' && ev.bulletinType !== feedBulletinFilter) {
+      setFeedBulletinFilter('ALL');
+    }
+    if (feedSeverityFilter !== 'ALL' && ev.severity !== feedSeverityFilter) {
+      setFeedSeverityFilter('ALL');
+    }
     setSelectedEvent(ev);
     setActiveTab('monitor');
   };
@@ -352,7 +400,7 @@ export default function App() {
             </svg>
             <span>GeoAlert-pa</span>
             <span className="text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400">
-              v1.2
+              v1.3
             </span>
           </a>
 
@@ -673,8 +721,8 @@ export default function App() {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
               <div className="lg:col-span-8 h-[520px] lg:h-[600px]">
                 <SeismicMap
-                  events={events}
-                  selectedEvent={selectedEvent}
+                  events={filteredMonitorEvents}
+                  selectedEvent={selectedMonitorEvent}
                   onSelectEvent={setSelectedEvent}
                   onOpenGenerator={handleOpenGeneratorForEvent}
                   esriLayer={esriLayer}
@@ -685,17 +733,25 @@ export default function App() {
 
               <div className="lg:col-span-4 h-[460px] lg:h-[600px]">
                 <EventFeedSidebar
-                  events={events}
-                  selectedEvent={selectedEvent}
+                  events={filteredMonitorEvents}
+                  totalCount={events.length}
+                  selectedEvent={selectedMonitorEvent}
                   onSelectEvent={setSelectedEvent}
                   onOpenGenerator={handleOpenGeneratorForEvent}
                   loading={loading}
+                  searchTerm={feedSearchTerm}
+                  onSearchTermChange={setFeedSearchTerm}
+                  bulletinFilter={feedBulletinFilter}
+                  onBulletinFilterChange={setFeedBulletinFilter}
+                  severityFilter={feedSeverityFilter}
+                  onSeverityFilterChange={setFeedSeverityFilter}
+                  onResetFilters={resetFeedFilters}
                 />
               </div>
             </div>
 
             <SelectedEventPanel
-              event={selectedEvent}
+              event={selectedMonitorEvent}
               onOpenGenerator={handleOpenGeneratorForEvent}
               onExportEventPdf={(ev) => exportSingleEventPdf(ev)}
               onPlayAlertSound={(ev) => {
@@ -749,10 +805,10 @@ export default function App() {
       <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B111D] py-4 mt-6">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
           <span>
-            Fuentes sismológicas: Instituto de Geociencias (IGC-UP) · USGS · EMSC · Cartografía base Esri
+            Fuentes sismológicas: IGC-UP · IGC-X (@igcpanamaup) · USGS · EMSC · Cartografía base Esri
           </span>
           <span className="font-mono">
-            GeoAlert-pa v1.2 · Hora oficial de referencia: América/Panamá (UTC-5)
+            GeoAlert-pa v1.3 · Hora oficial de referencia: América/Panamá (UTC-5)
           </span>
         </div>
       </footer>

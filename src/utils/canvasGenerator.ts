@@ -531,8 +531,8 @@ export function renderHistorySummaryImage(
   ctx.font = '500 15px "Plus Jakarta Sans", sans-serif';
   const note =
     events.length > rowCount
-      ? `Mostrando los ${rowCount} eventos más recientes de ${events.length} registros filtrados. Fuentes: IGC-UP, USGS y EMSC.`
-      : `Total de ${events.length} registros exportados. Fuentes oficiales: IGC-UP, USGS y EMSC.`;
+      ? `Mostrando los ${rowCount} eventos más recientes de ${events.length} registros filtrados. Fuentes: IGC-UP, IGC-X (@igcpanamaup), USGS y EMSC.`
+      : `Total de ${events.length} registros exportados. Fuentes oficiales: IGC-UP, IGC-X (@igcpanamaup), USGS y EMSC.`;
   ctx.fillText(note, pad, H - 44);
 
   return canvas.toDataURL('image/png');

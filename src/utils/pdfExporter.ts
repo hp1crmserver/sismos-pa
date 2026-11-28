@@ -102,7 +102,7 @@ export function exportSingleEventPdf(event: SeismicEvent, previewDataUrl?: strin
   doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);
   doc.text(
-    'Documento generado automáticamente por GeoAlert-pa con datos oficiales de IGC-UP, USGS y EMSC.',
+    'Documento generado automáticamente por GeoAlert-pa con datos oficiales de IGC-UP, IGC-X (@igcpanamaup), USGS y EMSC.',
     14,
     287
   );
@@ -128,7 +128,7 @@ export function exportHistoryReportPdf(
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
     doc.text(
-      `Agencias: IGC-UP · USGS · EMSC   |   Generado: ${formatPanamaDateTime(
+      `Agencias: IGC-UP · IGC-X · USGS · EMSC   |   Generado: ${formatPanamaDateTime(
         Date.now()
       )}   |   Página ${pageNum}`,
       12,
@@ -149,6 +149,7 @@ export function exportHistoryReportPdf(
     : 0;
   const countByAgency = {
     'IGC-UP': events.filter((e) => e.source === 'IGC-UP').length,
+    'IGC-X': events.filter((e) => e.source === 'IGC-X').length,
     USGS: events.filter((e) => e.source === 'USGS').length,
     EMSC: events.filter((e) => e.source === 'EMSC').length,
   };
@@ -163,7 +164,7 @@ export function exportHistoryReportPdf(
       events.length ? maxMag.toFixed(1) : '—'
     }   |   Prof. media: ${events.length ? avgDepth.toFixed(1) : '—'} km   |   IGC-UP: ${
       countByAgency['IGC-UP']
-    } · USGS: ${countByAgency.USGS} · EMSC: ${countByAgency.EMSC}`,
+    } · IGC-X: ${countByAgency['IGC-X']} · USGS: ${countByAgency.USGS} · EMSC: ${countByAgency.EMSC}`,
     16,
     41
   );

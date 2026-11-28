@@ -69,12 +69,14 @@ export const BULLETIN_LABEL: Record<BulletinType, string> = {
 
 export const AGENCY_FULL_NAME: Record<SeismicAgency, string> = {
   'IGC-UP': 'Instituto de Geociencias · Univ. de Panamá',
+  'IGC-X': 'IGC-UP en X (@igcpanamaup)',
   USGS: 'Servicio Geológico de EE. UU. (USGS)',
   EMSC: 'Centro Sismológico Euromediterráneo (EMSC)',
 };
 
 export const AGENCY_SHORT_COLOR: Record<SeismicAgency, string> = {
   'IGC-UP': '#0284C7',
+  'IGC-X': '#0EA5E9',
   USGS: '#0D9488',
   EMSC: '#6366F1',
 };

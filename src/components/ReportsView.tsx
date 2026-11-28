@@ -38,7 +38,7 @@ export default function ReportsView({
   const activeEvent = selectedEvent ?? events[0] ?? null;
 
   const agencyBreakdown = useMemo(() => {
-    const counts = { 'IGC-UP': 0, USGS: 0, EMSC: 0 };
+    const counts: Record<SeismicAgency, number> = { 'IGC-UP': 0, 'IGC-X': 0, USGS: 0, EMSC: 0 };
     for (const ev of events) {
       counts[ev.source] += 1;
     }
@@ -58,7 +58,7 @@ export default function ReportsView({
     return counts;
   }, [events]);
 
-  const filterSummary = `${startDate} a ${endDate} · Agencias activas: IGC-UP (${agencyBreakdown['IGC-UP']}), USGS (${agencyBreakdown.USGS}), EMSC (${agencyBreakdown.EMSC})`;
+  const filterSummary = `${startDate} a ${endDate} · Agencias activas: IGC-UP (${agencyBreakdown['IGC-UP']}), IGC-X (${agencyBreakdown['IGC-X']}), USGS (${agencyBreakdown.USGS}), EMSC (${agencyBreakdown.EMSC})`;
 
   const handleExportSingleWithGraphic = async () => {
     if (!activeEvent) return;
@@ -130,7 +130,7 @@ export default function ReportsView({
               Informe Estadístico y Catálogo de Eventos
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              Incluye resumen cuantitativo, desglose por agencia (IGC-UP, USGS, EMSC), distribución de severidad y tabla cronológica completa de los {events.length} sismos activos en tu consulta.
+              Incluye resumen cuantitativo, desglose por agencia (IGC-UP, IGC-X, USGS, EMSC), distribución de severidad y tabla cronológica completa de los {events.length} sismos activos en tu consulta.
             </p>
           </div>
 
@@ -265,6 +265,7 @@ export default function ReportsView({
             {(
               [
                 { id: 'IGC-UP', label: 'IGC-UP (Universidad de Panamá)', color: '#0284C7' },
+                { id: 'IGC-X', label: 'IGC-X (@igcpanamaup · Feed X)', color: '#0EA5E9' },
                 { id: 'USGS', label: 'USGS (United States Geological Survey)', color: '#0D9488' },
                 { id: 'EMSC', label: 'EMSC (European-Mediterranean)', color: '#6366F1' },
               ] as const

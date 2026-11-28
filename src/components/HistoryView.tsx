@@ -153,7 +153,7 @@ export default function HistoryView({
               Historial Detallado de Sismos, Alertas y Boletines
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Filtra registros de IGC-UP, USGS y EMSC por fecha, región geográfica y nivel de severidad.
+              Filtra registros de IGC-UP, IGC-X (@igcpanamaup), USGS y EMSC por fecha, región geográfica y nivel de severidad.
             </p>
           </div>
 
@@ -290,8 +290,9 @@ export default function HistoryView({
               }}
               className="w-full px-2.5 py-1.5 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100"
             >
-              <option value="ALL">IGC-UP + USGS + EMSC</option>
+              <option value="ALL">IGC-UP + IGC-X + USGS + EMSC</option>
               <option value="IGC-UP">IGC-UP (Panamá)</option>
+              <option value="IGC-X">IGC-X (@igcpanamaup · X)</option>
               <option value="USGS">USGS (EE. UU.)</option>
               <option value="EMSC">EMSC (Europa/Global)</option>
             </select>
@@ -431,7 +432,7 @@ export default function HistoryView({
               {loading && pagedEvents.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-slate-500 dark:text-slate-400">
-                    Consultando catálogos históricos de IGC-UP, USGS y EMSC...
+                    Consultando catálogos históricos de IGC-UP, IGC-X, USGS y EMSC...
                   </td>
                 </tr>
               ) : pagedEvents.length === 0 ? (

@@ -10,6 +10,7 @@ import {
   type UsgsFeature,
   parseEmscFeatures,
   parseIgcUpHtml,
+  parseIgcXMarkdown,
   parseUsgsFeatures,
 } from './seismicClassifier';
 
@@ -231,6 +232,79 @@ async function fetchIgcUpDirect(): Promise<{ events: SeismicEvent[]; status: Age
   }
 }
 
+const IGCX_JINA_URL = 'https://r.jina.ai/https://x.com/igcpanamaup';
+
+async function fetchIgcXFromUrl(
+  url: string,
+  isAllOriginsJson = false
+): Promise<SeismicEvent[]> {
+  const raw = await fetchTextWithTimeout(url, 8500);
+  const markdown = isAllOriginsJson
+    ? ((JSON.parse(raw) as { contents?: string }).contents ?? '')
+    : raw;
+  if (!markdown) {
+    throw new Error('Respuesta vacía de @igcpanamaup');
+  }
+  const events = parseIgcXMarkdown(markdown);
+  if (events.length === 0) {
+    throw new Error('0 boletines sísmicos detectados en @igcpanamaup');
+  }
+  return events;
+}
+
+async function fetchIgcXDirect(): Promise<{ events: SeismicEvent[]; status: AgencyStatus }> {
+  const fetchedAt = Date.now();
+  const encodedJina = encodeURIComponent(IGCX_JINA_URL);
+
+  try {
+    const events = await Promise.any([
+      fetchIgcXFromUrl(IGCX_JINA_URL, false),
+      fetchIgcXFromUrl(`https://api.allorigins.win/raw?url=${encodedJina}`, false),
+      fetchIgcXFromUrl(`https://api.codetabs.com/v1/proxy?quest=${encodedJina}`, false),
+    ]);
+
+    return {
+      events,
+      status: { source: 'IGC-X', ok: true, count: events.length, lastUpdated: fetchedAt, mode: 'live' },
+    };
+  } catch {
+    try {
+      const res = await fetch(`./data/igcx-snapshot.json?t=${fetchedAt}`, { cache: 'no-store' });
+      if (res.ok) {
+        const snapshot = (await res.json()) as {
+          events?: SeismicEvent[];
+          fetchedAt?: number;
+        };
+        if (Array.isArray(snapshot.events) && snapshot.events.length > 0) {
+          return {
+            events: snapshot.events,
+            status: {
+              source: 'IGC-X',
+              ok: true,
+              count: snapshot.events.length,
+              lastUpdated: snapshot.fetchedAt || fetchedAt,
+              mode: 'snapshot',
+            },
+          };
+        }
+      }
+    } catch {
+      // ignore snapshot failure
+    }
+
+    return {
+      events: [],
+      status: {
+        source: 'IGC-X',
+        ok: false,
+        count: 0,
+        lastUpdated: fetchedAt,
+        error: 'No se pudo conectar con @igcpanamaup (X)',
+      },
+    };
+  }
+}
+
 export async function fetchSeismicFeedClient(options: {
   sources: SeismicAgency[];
   scope: RegionScope;
@@ -291,6 +365,9 @@ export async function fetchSeismicFeedClient(options: {
   const tasks: Array<Promise<{ events: SeismicEvent[]; status: AgencyStatus }>> = [];
   if (sources.includes('IGC-UP')) {
     tasks.push(fetchIgcUpDirect());
+  }
+  if (sources.includes('IGC-X')) {
+    tasks.push(fetchIgcXDirect());
   }
   if (sources.includes('USGS')) {
     tasks.push(fetchUsgsDirect(startIso, endIso, minMag, scope));
