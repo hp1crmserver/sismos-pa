@@ -1,5 +1,15 @@
-import { Download, FileDown, Image as ImageIcon } from 'lucide-react';
+import { BarChart3, Download, FileDown, FileText, Image as ImageIcon } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import type {
   AgencyStatus,
   EsriLayerId,
@@ -9,7 +19,12 @@ import type {
 } from '../types/seismic';
 import { renderEventCard4x5, renderHistorySummaryImage } from '../utils/canvasGenerator';
 import { exportHistoryReportPdf, exportSingleEventPdf } from '../utils/pdfExporter';
-import { SEVERITY_META, formatPanamaDateTime } from '../utils/seismicFormat';
+import {
+  SEVERITY_META,
+  formatPanamaDateTime,
+  getPanamaDateString,
+  parsePanamaDateBoundaryMs,
+} from '../utils/seismicFormat';
 
 interface ReportsViewProps {
   events: SeismicEvent[];
@@ -17,9 +32,72 @@ interface ReportsViewProps {
   esriLayer: EsriLayerId;
   startDate: string;
   endDate: string;
+  onChangeDateRange: (start: string, end: string) => void;
   agencyStatuses: AgencyStatus[];
   activeAgencies: SeismicAgency[];
   loading: boolean;
+}
+
+type ReportsSubTab = 'overview' | 'histogram';
+
+interface MagnitudeBinDatum {
+  binStart: number;
+  label: string;
+  intervalText: string;
+  count: number;
+  pct: number;
+  color: string;
+  severityLabel: string;
+  byAgency: Record<SeismicAgency, number>;
+}
+
+function getBinColorAndSeverity(binStart: number): { color: string; severityLabel: string } {
+  if (binStart >= 6.0) return { color: SEVERITY_META.CRITICO.hex, severityLabel: 'Crítico' };
+  if (binStart >= 5.0) return { color: SEVERITY_META.ALTO.hex, severityLabel: 'Alto' };
+  if (binStart >= 3.5) return { color: SEVERITY_META.MODERADO.hex, severityLabel: 'Moderado' };
+  return { color: SEVERITY_META.BAJO.hex, severityLabel: 'Bajo' };
+}
+
+function HistogramTooltip({
+  active,
+  payload,
+}: {
+  active?: boolean;
+  payload?: Array<{ payload: MagnitudeBinDatum }>;
+}) {
+  if (!active || !payload || payload.length === 0) return null;
+  const d = payload[0].payload;
+
+  return (
+    <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-lg p-3 text-xs space-y-1.5 min-w-[205px]">
+      <div className="flex items-center justify-between gap-3">
+        <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+          Mag. {d.intervalText}
+        </span>
+        <span
+          className="font-mono font-semibold text-[11px]"
+          style={{ color: d.color }}
+        >
+          {d.severityLabel}
+        </span>
+      </div>
+      <div className="font-mono tabular-nums text-sm font-extrabold text-slate-900 dark:text-white">
+        {d.count} {d.count === 1 ? 'sismo' : 'sismos'}{' '}
+        <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
+          ({d.pct.toFixed(1)}%)
+        </span>
+      </div>
+      {d.count > 0 && (
+        <div className="pt-1 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] font-mono text-slate-600 dark:text-slate-300">
+          {(['IGC-UP', 'IGC-X', 'USGS', 'EMSC'] as const).map((ag) => (
+            <span key={ag}>
+              {ag}: <strong>{d.byAgency[ag]}</strong>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function ReportsView({
@@ -28,22 +106,30 @@ export default function ReportsView({
   esriLayer,
   startDate,
   endDate,
+  onChangeDateRange,
   agencyStatuses,
   activeAgencies,
   loading,
 }: ReportsViewProps) {
   const hiddenCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [subTab, setSubTab] = useState<ReportsSubTab>('overview');
   const [busySingle, setBusySingle] = useState(false);
 
-  const activeEvent = selectedEvent ?? events[0] ?? null;
+  const periodEvents = useMemo(() => {
+    const startMs = startDate ? parsePanamaDateBoundaryMs(startDate, 'start') : 0;
+    const endMs = endDate ? parsePanamaDateBoundaryMs(endDate, 'end') : Infinity;
+    return events.filter((ev) => ev.timestamp >= startMs && ev.timestamp <= endMs);
+  }, [events, startDate, endDate]);
+
+  const activeEvent = selectedEvent ?? periodEvents[0] ?? events[0] ?? null;
 
   const agencyBreakdown = useMemo(() => {
     const counts: Record<SeismicAgency, number> = { 'IGC-UP': 0, 'IGC-X': 0, USGS: 0, EMSC: 0 };
-    for (const ev of events) {
+    for (const ev of periodEvents) {
       counts[ev.source] += 1;
     }
     return counts;
-  }, [events]);
+  }, [periodEvents]);
 
   const severityBreakdown = useMemo(() => {
     const counts: Record<SeverityLevel, number> = {
@@ -52,13 +138,76 @@ export default function ReportsView({
       ALTO: 0,
       CRITICO: 0,
     };
-    for (const ev of events) {
+    for (const ev of periodEvents) {
       counts[ev.severity] += 1;
     }
     return counts;
-  }, [events]);
+  }, [periodEvents]);
 
-  const filterSummary = `${startDate} a ${endDate} · Agencias activas: IGC-UP (${agencyBreakdown['IGC-UP']}), IGC-X (${agencyBreakdown['IGC-X']}), USGS (${agencyBreakdown.USGS}), EMSC (${agencyBreakdown.EMSC})`;
+  const histogramData = useMemo<MagnitudeBinDatum[]>(() => {
+    const minObserved = periodEvents.length
+      ? Math.floor(Math.min(...periodEvents.map((e) => e.magnitude)) * 2) / 2
+      : 2.0;
+    const maxObserved = periodEvents.length
+      ? Math.floor(Math.max(...periodEvents.map((e) => e.magnitude)) * 2) / 2
+      : 5.5;
+
+    const minBin = Math.min(2.0, Math.max(0, minObserved));
+    const maxBin = Math.max(5.5, maxObserved);
+
+    const binsMap = new Map<number, MagnitudeBinDatum>();
+    for (let b = minBin; b <= maxBin + 0.001; b += 0.5) {
+      const binStart = Number(b.toFixed(1));
+      const upperInclusive = Number((binStart + 0.4).toFixed(1));
+      const upperExclusive = Number((binStart + 0.5).toFixed(1));
+      const { color, severityLabel } = getBinColorAndSeverity(binStart);
+      binsMap.set(binStart, {
+        binStart,
+        label: `${binStart.toFixed(1)}–${upperInclusive.toFixed(1)}`,
+        intervalText: `[${binStart.toFixed(1)}, ${upperExclusive.toFixed(1)})`,
+        count: 0,
+        pct: 0,
+        color,
+        severityLabel,
+        byAgency: { 'IGC-UP': 0, 'IGC-X': 0, USGS: 0, EMSC: 0 },
+      });
+    }
+
+    for (const ev of periodEvents) {
+      const binStart = Number((Math.floor(Math.max(0, ev.magnitude) * 2) / 2).toFixed(1));
+      const entry = binsMap.get(binStart);
+      if (entry) {
+        entry.count += 1;
+        entry.byAgency[ev.source] += 1;
+      }
+    }
+
+    const total = periodEvents.length || 1;
+    return Array.from(binsMap.values()).map((d) => ({
+      ...d,
+      pct: periodEvents.length ? (d.count / total) * 100 : 0,
+    }));
+  }, [periodEvents]);
+
+  const histogramStats = useMemo(() => {
+    if (periodEvents.length === 0) {
+      return { avgMag: null as number | null, maxMag: null as number | null, modalBin: null as MagnitudeBinDatum | null };
+    }
+    const avgMag = periodEvents.reduce((acc, ev) => acc + ev.magnitude, 0) / periodEvents.length;
+    const maxMag = Math.max(...periodEvents.map((ev) => ev.magnitude));
+    const modalBin = [...histogramData].sort((a, b) => b.count - a.count)[0] ?? null;
+    return { avgMag, maxMag, modalBin };
+  }, [periodEvents, histogramData]);
+
+  const applyDatePreset = (days: number) => {
+    const now = Date.now();
+    onChangeDateRange(
+      getPanamaDateString(now - days * 86_400_000),
+      getPanamaDateString(now)
+    );
+  };
+
+  const filterSummary = `${startDate} a ${endDate} (Hora Panamá) · Agencias activas: IGC-UP (${agencyBreakdown['IGC-UP']}), IGC-X (${agencyBreakdown['IGC-X']}), USGS (${agencyBreakdown.USGS}), EMSC (${agencyBreakdown.EMSC})`;
 
   const handleExportSingleWithGraphic = async () => {
     if (!activeEvent) return;
@@ -103,11 +252,11 @@ export default function ReportsView({
   };
 
   const handleExportConsolidatedPng = () => {
-    const dataUrl = renderHistorySummaryImage(events, filterSummary);
+    const dataUrl = renderHistorySummaryImage(periodEvents, filterSummary);
     if (!dataUrl) return;
     const a = document.createElement('a');
     a.href = dataUrl;
-    a.download = `reporte-consolidado-${new Date().toISOString().slice(0, 10)}.png`;
+    a.download = `reporte-consolidado-${getPanamaDateString()}.png`;
     a.click();
   };
 
@@ -118,214 +267,447 @@ export default function ReportsView({
     <div className="space-y-6">
       <canvas ref={hiddenCanvasRef} className="hidden" />
 
-      {/* Top Export Cards */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Consolidated Report Card */}
-        <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] p-5 flex flex-col justify-between space-y-5">
-          <div className="space-y-2">
-            <div className="text-xs font-mono text-sky-600 dark:text-sky-400 font-semibold">
-              REPORTE CONSOLIDADO MULTIFUENTE
-            </div>
-            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-              Informe Estadístico y Catálogo de Eventos
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              Incluye resumen cuantitativo, desglose por agencia (IGC-UP, IGC-X, USGS, EMSC), distribución de severidad y tabla cronológica completa de los {events.length} sismos activos en tu consulta.
-            </p>
-          </div>
+      {/* Sub-navigation inside Reportes */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] px-4 py-2.5">
+        <div className="flex items-center gap-1.5" role="tablist" aria-label="Vistas de reportes">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'overview'}
+            onClick={() => setSubTab('overview')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+              subTab === 'overview'
+                ? 'bg-slate-900 text-white dark:bg-sky-500 dark:text-slate-950'
+                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5" />
+            Resumen y Exportación
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'histogram'}
+            onClick={() => setSubTab('histogram')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+              subTab === 'histogram'
+                ? 'bg-slate-900 text-white dark:bg-sky-500 dark:text-slate-950'
+                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            Histograma de Magnitud
+          </button>
+        </div>
 
-          <div className="grid grid-cols-3 gap-3 py-3 border-y border-slate-100 dark:border-slate-800 font-mono tabular-nums">
-            <div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">Eventos</div>
-              <div className="text-xl font-bold text-slate-900 dark:text-white">{events.length}</div>
-            </div>
-            <div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">Mag. Máx</div>
-              <div className="text-xl font-bold text-slate-900 dark:text-white">
-                {events.length ? Math.max(...events.map((e) => e.magnitude)).toFixed(1) : '—'}
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">Alto/Crítico</div>
-              <div className="text-xl font-bold text-rose-600 dark:text-rose-400">
-                {severityBreakdown.ALTO + severityBreakdown.CRITICO}
-              </div>
-            </div>
-          </div>
+        <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+          Periodo activo (Panamá UTC-5): {startDate} a {endDate} · {periodEvents.length} sismos
+        </span>
+      </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              disabled={events.length === 0}
-              onClick={() => exportHistoryReportPdf(events, filterSummary)}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-md bg-slate-900 text-white dark:bg-sky-500 dark:text-slate-950 hover:opacity-90 disabled:opacity-40 transition-opacity"
-            >
-              <FileDown className="w-4 h-4" />
-              Descargar Reporte PDF
-            </button>
-            <button
-              type="button"
-              disabled={events.length === 0}
-              onClick={handleExportConsolidatedPng}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors"
-            >
-              <Download className="w-4 h-4" />
-              Descargar Reporte Imagen (PNG)
-            </button>
-          </div>
-        </section>
-
-        {/* Single Event Bulletin Card */}
-        <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] p-5 flex flex-col justify-between space-y-5">
-          <div className="space-y-2">
-            <div className="text-xs font-mono text-sky-600 dark:text-sky-400 font-semibold">
-              BOLETÍN INDIVIDUAL DE EVENTO
-            </div>
-            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-              Ficha Técnica con Mapa Esri
-            </h2>
-            {activeEvent ? (
-              <div className="text-xs text-slate-600 dark:text-slate-300 space-y-1">
-                <p className="font-semibold text-slate-900 dark:text-slate-100">
-                  M {activeEvent.magnitude.toFixed(1)} · {activeEvent.place}
+      {subTab === 'overview' ? (
+        <>
+          {/* Top Export Cards */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Consolidated Report Card */}
+            <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] p-5 flex flex-col justify-between space-y-5">
+              <div className="space-y-2">
+                <div className="text-xs font-mono text-sky-600 dark:text-sky-400 font-semibold">
+                  REPORTE CONSOLIDADO MULTIFUENTE
+                </div>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                  Informe Estadístico y Catálogo de Eventos
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  Incluye resumen cuantitativo, desglose por agencia (IGC-UP, IGC-X, USGS, EMSC), distribución de severidad y tabla cronológica completa de los {periodEvents.length} sismos activos en tu consulta (Hora Local de Panamá).
                 </p>
-                <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                  {activeEvent.source} · {formatPanamaDateTime(activeEvent.timestamp)} · Prof.{' '}
-                  {activeEvent.depthKm.toFixed(1)} km
+              </div>
+
+              <div className="grid grid-cols-3 gap-3 py-3 border-y border-slate-100 dark:border-slate-800 font-mono tabular-nums">
+                <div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Eventos</div>
+                  <div className="text-xl font-bold text-slate-900 dark:text-white">{periodEvents.length}</div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Mag. Máx</div>
+                  <div className="text-xl font-bold text-slate-900 dark:text-white">
+                    {periodEvents.length ? Math.max(...periodEvents.map((e) => e.magnitude)).toFixed(1) : '—'}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Alto/Crítico</div>
+                  <div className="text-xl font-bold text-rose-600 dark:text-rose-400">
+                    {severityBreakdown.ALTO + severityBreakdown.CRITICO}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  disabled={periodEvents.length === 0}
+                  onClick={() => exportHistoryReportPdf(periodEvents, filterSummary)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-md bg-slate-900 text-white dark:bg-sky-500 dark:text-slate-950 hover:opacity-90 disabled:opacity-40 transition-opacity"
+                >
+                  <FileDown className="w-4 h-4" />
+                  Descargar Reporte PDF
+                </button>
+                <button
+                  type="button"
+                  disabled={periodEvents.length === 0}
+                  onClick={handleExportConsolidatedPng}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors"
+                >
+                  <Download className="w-4 h-4" />
+                  Descargar Reporte Imagen (PNG)
+                </button>
+              </div>
+            </section>
+
+            {/* Single Event Bulletin Card */}
+            <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] p-5 flex flex-col justify-between space-y-5">
+              <div className="space-y-2">
+                <div className="text-xs font-mono text-sky-600 dark:text-sky-400 font-semibold">
+                  BOLETÍN INDIVIDUAL DE EVENTO
+                </div>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                  Ficha Técnica con Mapa Esri
+                </h2>
+                {activeEvent ? (
+                  <div className="text-xs text-slate-600 dark:text-slate-300 space-y-1">
+                    <p className="font-semibold text-slate-900 dark:text-slate-100">
+                      M {activeEvent.magnitude.toFixed(1)} · {activeEvent.place}
+                    </p>
+                    <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                      {activeEvent.source} · {formatPanamaDateTime(activeEvent.timestamp)} · Prof.{' '}
+                      {activeEvent.depthKm.toFixed(1)} km
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Selecciona un sismo para generar su boletín individual.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={!activeEvent || busySingle}
+                  onClick={handleExportSingleWithGraphic}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-md bg-sky-600 text-white hover:bg-sky-700 disabled:opacity-40 transition-colors"
+                >
+                  <FileDown className="w-4 h-4" />
+                  {busySingle ? 'Generando PDF...' : 'Exportar Ficha PDF (con Mapa)'}
+                </button>
+                <button
+                  type="button"
+                  disabled={!activeEvent || busySingle}
+                  onClick={handleExportSinglePng}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors"
+                >
+                  <ImageIcon className="w-4 h-4" />
+                  Exportar Imagen 4:5 (PNG)
+                </button>
+              </div>
+            </section>
+          </div>
+
+          {/* Distribution Analytics */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] p-5 space-y-4">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Distribución por Nivel de Severidad
+              </h3>
+              <div className="space-y-3">
+                {(['CRITICO', 'ALTO', 'MODERADO', 'BAJO'] as const).map((lvl) => {
+                  const meta = SEVERITY_META[lvl];
+                  const count = severityBreakdown[lvl];
+                  const pct = Math.round((count / maxSevCount) * 100);
+                  return (
+                    <div key={lvl} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs font-mono">
+                        <span className={`font-semibold ${meta.badgeTextClass}`}>
+                          {meta.glyph} {meta.label}
+                        </span>
+                        <span className="tabular-nums text-slate-700 dark:text-slate-300">
+                          {count} eventos
+                        </span>
+                      </div>
+                      <div className="h-2 w-full rounded bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full rounded transition-all duration-300"
+                          style={{ width: `${pct}%`, backgroundColor: meta.hex }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] p-5 space-y-4">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Cobertura por Agencia Sismológica
+              </h3>
+              <div className="space-y-3">
+                {(
+                  [
+                    { id: 'IGC-UP', label: 'IGC-UP (Universidad de Panamá)', color: '#0284C7' },
+                    { id: 'IGC-X', label: 'IGC-X (@igcpanamaup · Feed X)', color: '#0EA5E9' },
+                    { id: 'USGS', label: 'USGS (United States Geological Survey)', color: '#0D9488' },
+                    { id: 'EMSC', label: 'EMSC (European-Mediterranean)', color: '#6366F1' },
+                  ] as const
+                ).map((ag) => {
+                  const count = agencyBreakdown[ag.id];
+                  const pct = Math.round((count / maxAgencyCount) * 100);
+                  const isActive = activeAgencies.includes(ag.id);
+                  const st = agencyStatuses.find((s) => s.source === ag.id);
+
+                  let dotColor = 'bg-slate-400';
+                  let statusText = 'Desactivada';
+                  let textColor = 'text-slate-500 dark:text-slate-400';
+                  if (isActive) {
+                    if (loading && !st) {
+                      dotColor = 'bg-sky-500 animate-pulse';
+                      statusText = 'Conectando...';
+                      textColor = 'text-sky-600 dark:text-sky-400';
+                    } else if (st?.ok && st.mode === 'snapshot') {
+                      dotColor = 'bg-amber-500';
+                      statusText = 'Respaldo local';
+                      textColor = 'text-amber-600 dark:text-amber-400';
+                    } else if (st?.ok) {
+                      dotColor = 'bg-emerald-500';
+                      statusText = 'Conectado';
+                      textColor = 'text-emerald-600 dark:text-emerald-400';
+                    } else if (st && !st.ok) {
+                      dotColor = 'bg-rose-500';
+                      statusText = 'Sin conexión';
+                      textColor = 'text-rose-600 dark:text-rose-400';
+                    }
+                  }
+
+                  return (
+                    <div key={ag.id} className="space-y-1.5 rounded-md border border-slate-100 dark:border-slate-800/80 p-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                        <span className="font-semibold text-slate-700 dark:text-slate-200">
+                          {ag.label}
+                        </span>
+                        <div className="flex items-center gap-3">
+                          <span className={`inline-flex items-center gap-1.5 text-[11px] font-semibold ${textColor}`}>
+                            <span className={`h-2 w-2 rounded-full ${dotColor}`} aria-hidden="true" />
+                            {statusText}
+                          </span>
+                          <span className="tabular-nums text-slate-700 dark:text-slate-300">
+                            {count} eventos
+                          </span>
+                        </div>
+                      </div>
+                      <div className="h-2 w-full rounded bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full rounded transition-all duration-300"
+                          style={{ width: `${pct}%`, backgroundColor: ag.color }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          </div>
+        </>
+      ) : (
+        /* Histogram View with Recharts (0.5 magnitude bins) */
+        <div className="space-y-6">
+          {/* Period Controls & Header */}
+          <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] p-5 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <div className="text-xs font-mono text-sky-600 dark:text-sky-400 font-semibold">
+                  DISTRIBUCIÓN ESTADÍSTICA · INTERVALOS DE 0.5 MAG.
+                </div>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+                  Histograma de Frecuencia Sísmica por Magnitud
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Conteo de eventos agrupados en rangos de 0.5 unidades de magnitud para el periodo seleccionado en Hora Local de Panamá (UTC-5).
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-end gap-2.5">
+                <div>
+                  <label
+                    htmlFor="rep-hist-start"
+                    className="block text-[11px] font-mono text-slate-500 dark:text-slate-400 mb-1"
+                  >
+                    Desde (Panamá)
+                  </label>
+                  <input
+                    id="rep-hist-start"
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => onChangeDateRange(e.target.value, endDate)}
+                    className="px-2.5 py-1.5 text-xs font-mono rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="rep-hist-end"
+                    className="block text-[11px] font-mono text-slate-500 dark:text-slate-400 mb-1"
+                  >
+                    Hasta (Panamá)
+                  </label>
+                  <input
+                    id="rep-hist-end"
+                    type="date"
+                    value={endDate}
+                    onChange={(e) => onChangeDateRange(startDate, e.target.value)}
+                    className="px-2.5 py-1.5 text-xs font-mono rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div className="flex items-center gap-1">
+                  {[
+                    { label: '24 h', days: 1 },
+                    { label: '7 d', days: 7 },
+                    { label: '30 d', days: 30 },
+                    { label: '90 d', days: 90 },
+                  ].map((p) => (
+                    <button
+                      key={p.days}
+                      type="button"
+                      onClick={() => applyDatePreset(p.days)}
+                      className="px-2.5 py-1.5 text-[11px] font-mono font-semibold rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Period KPI Summary */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-slate-100 dark:border-slate-800 font-mono tabular-nums">
+              <div className="rounded-md bg-slate-50 dark:bg-slate-900/70 border border-slate-100 dark:border-slate-800 p-3">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Total en periodo</div>
+                <div className="text-xl font-bold text-slate-900 dark:text-white mt-0.5">
+                  {periodEvents.length}
+                </div>
+              </div>
+              <div className="rounded-md bg-slate-50 dark:bg-slate-900/70 border border-slate-100 dark:border-slate-800 p-3">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Rango modal (0.5)</div>
+                <div className="text-xl font-bold text-sky-600 dark:text-sky-400 mt-0.5">
+                  {histogramStats.modalBin && histogramStats.modalBin.count > 0
+                    ? `M ${histogramStats.modalBin.label}`
+                    : '—'}
+                </div>
+              </div>
+              <div className="rounded-md bg-slate-50 dark:bg-slate-900/70 border border-slate-100 dark:border-slate-800 p-3">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Magnitud media</div>
+                <div className="text-xl font-bold text-slate-900 dark:text-white mt-0.5">
+                  {histogramStats.avgMag != null ? `M ${histogramStats.avgMag.toFixed(2)}` : '—'}
+                </div>
+              </div>
+              <div className="rounded-md bg-slate-50 dark:bg-slate-900/70 border border-slate-100 dark:border-slate-800 p-3">
+                <div className="text-[11px] text-slate-500 dark:text-slate-400">Magnitud máxima</div>
+                <div className="text-xl font-bold text-rose-600 dark:text-rose-400 mt-0.5">
+                  {histogramStats.maxMag != null ? `M ${histogramStats.maxMag.toFixed(1)}` : '—'}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Recharts BarChart Histogram */}
+          <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Frecuencia por Intervalo de Magnitud (bins de 0.5)
+              </h3>
+              <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-slate-600 dark:text-slate-300">
+                {(['BAJO', 'MODERADO', 'ALTO', 'CRITICO'] as const).map((lvl) => (
+                  <span key={lvl} className="inline-flex items-center gap-1.5">
+                    <span
+                      className="w-2.5 h-2.5 rounded-xs"
+                      style={{ backgroundColor: SEVERITY_META[lvl].hex }}
+                      aria-hidden="true"
+                    />
+                    {SEVERITY_META[lvl].label}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {periodEvents.length === 0 ? (
+              <div className="h-[340px] flex flex-col items-center justify-center text-center border border-dashed border-slate-200 dark:border-slate-800 rounded-lg p-6">
+                <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+                  Sin sismos registrados en el periodo seleccionado
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Amplía el rango de fechas o verifica las agencias activas en la barra superior.
                 </p>
               </div>
             ) : (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Selecciona un sismo para generar su boletín individual.
-              </p>
+              <div className="h-[360px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={histogramData}
+                    margin={{ top: 12, right: 16, left: 0, bottom: 20 }}
+                    barCategoryGap="6%"
+                  >
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                      stroke="rgba(148, 163, 184, 0.25)"
+                    />
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fontSize: 11, fill: '#94A3B8', fontFamily: 'IBM Plex Mono, monospace' }}
+                      tickLine={false}
+                      axisLine={{ stroke: 'rgba(148, 163, 184, 0.35)' }}
+                      label={{
+                        value: 'Rango de Magnitud (bins de 0.5)',
+                        position: 'insideBottom',
+                        offset: -12,
+                        style: {
+                          fontSize: 11,
+                          fill: '#64748B',
+                          fontFamily: 'IBM Plex Mono, monospace',
+                        },
+                      }}
+                    />
+                    <YAxis
+                      allowDecimals={false}
+                      tick={{ fontSize: 11, fill: '#94A3B8', fontFamily: 'IBM Plex Mono, monospace' }}
+                      tickLine={false}
+                      axisLine={false}
+                      width={42}
+                      label={{
+                        value: 'Frecuencia',
+                        angle: -90,
+                        position: 'insideLeft',
+                        offset: 10,
+                        style: {
+                          fontSize: 11,
+                          fill: '#64748B',
+                          fontFamily: 'IBM Plex Mono, monospace',
+                        },
+                      }}
+                    />
+                    <Tooltip
+                      cursor={{ fill: 'rgba(56, 189, 248, 0.1)' }}
+                      content={<HistogramTooltip />}
+                    />
+                    <Bar dataKey="count" radius={[4, 4, 0, 0]} maxBarSize={68}>
+                      {histogramData.map((entry) => (
+                        <Cell key={entry.binStart} fill={entry.color} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
             )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 pt-2">
-            <button
-              type="button"
-              disabled={!activeEvent || busySingle}
-              onClick={handleExportSingleWithGraphic}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-md bg-sky-600 text-white hover:bg-sky-700 disabled:opacity-40 transition-colors"
-            >
-              <FileDown className="w-4 h-4" />
-              {busySingle ? 'Generando PDF...' : 'Exportar Ficha PDF (con Mapa)'}
-            </button>
-            <button
-              type="button"
-              disabled={!activeEvent || busySingle}
-              onClick={handleExportSinglePng}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors"
-            >
-              <ImageIcon className="w-4 h-4" />
-              Exportar Imagen 4:5 (PNG)
-            </button>
-          </div>
-        </section>
-      </div>
-
-      {/* Distribution Analytics */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] p-5 space-y-4">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-            Distribución por Nivel de Severidad
-          </h3>
-          <div className="space-y-3">
-            {(['CRITICO', 'ALTO', 'MODERADO', 'BAJO'] as const).map((lvl) => {
-              const meta = SEVERITY_META[lvl];
-              const count = severityBreakdown[lvl];
-              const pct = Math.round((count / maxSevCount) * 100);
-              return (
-                <div key={lvl} className="space-y-1">
-                  <div className="flex items-center justify-between text-xs font-mono">
-                    <span className={`font-semibold ${meta.badgeTextClass}`}>
-                      {meta.glyph} {meta.label}
-                    </span>
-                    <span className="tabular-nums text-slate-700 dark:text-slate-300">
-                      {count} eventos
-                    </span>
-                  </div>
-                  <div className="h-2 w-full rounded bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                    <div
-                      className="h-full rounded transition-all duration-300"
-                      style={{ width: `${pct}%`, backgroundColor: meta.hex }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A] p-5 space-y-4">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-            Cobertura por Agencia Sismológica
-          </h3>
-          <div className="space-y-3">
-            {(
-              [
-                { id: 'IGC-UP', label: 'IGC-UP (Universidad de Panamá)', color: '#0284C7' },
-                { id: 'IGC-X', label: 'IGC-X (@igcpanamaup · Feed X)', color: '#0EA5E9' },
-                { id: 'USGS', label: 'USGS (United States Geological Survey)', color: '#0D9488' },
-                { id: 'EMSC', label: 'EMSC (European-Mediterranean)', color: '#6366F1' },
-              ] as const
-            ).map((ag) => {
-              const count = agencyBreakdown[ag.id];
-              const pct = Math.round((count / maxAgencyCount) * 100);
-              const isActive = activeAgencies.includes(ag.id);
-              const st = agencyStatuses.find((s) => s.source === ag.id);
-
-              let dotColor = 'bg-slate-400';
-              let statusText = 'Desactivada';
-              let textColor = 'text-slate-500 dark:text-slate-400';
-              if (isActive) {
-                if (loading && !st) {
-                  dotColor = 'bg-sky-500 animate-pulse';
-                  statusText = 'Conectando...';
-                  textColor = 'text-sky-600 dark:text-sky-400';
-                } else if (st?.ok && st.mode === 'snapshot') {
-                  dotColor = 'bg-amber-500';
-                  statusText = 'Respaldo local';
-                  textColor = 'text-amber-600 dark:text-amber-400';
-                } else if (st?.ok) {
-                  dotColor = 'bg-emerald-500';
-                  statusText = 'Conectado';
-                  textColor = 'text-emerald-600 dark:text-emerald-400';
-                } else if (st && !st.ok) {
-                  dotColor = 'bg-rose-500';
-                  statusText = 'Sin conexión';
-                  textColor = 'text-rose-600 dark:text-rose-400';
-                }
-              }
-
-              return (
-                <div key={ag.id} className="space-y-1.5 rounded-md border border-slate-100 dark:border-slate-800/80 p-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-                    <span className="font-semibold text-slate-700 dark:text-slate-200">
-                      {ag.label}
-                    </span>
-                    <div className="flex items-center gap-3">
-                      <span className={`inline-flex items-center gap-1.5 text-[11px] font-semibold ${textColor}`}>
-                        <span className={`h-2 w-2 rounded-full ${dotColor}`} aria-hidden="true" />
-                        {statusText}
-                      </span>
-                      <span className="tabular-nums text-slate-700 dark:text-slate-300">
-                        {count} eventos
-                      </span>
-                    </div>
-                  </div>
-                  <div className="h-2 w-full rounded bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                    <div
-                      className="h-full rounded transition-all duration-300"
-                      style={{ width: `${pct}%`, backgroundColor: ag.color }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

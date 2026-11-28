@@ -31,16 +31,20 @@ import type {
 import { triggerEventAlertAudio, unlockAudioAlerts } from './utils/audioAlerts';
 import { exportSingleEventPdf } from './utils/pdfExporter';
 import { fetchSeismicFeedClient } from './utils/seismicClient';
-import { BULLETIN_LABEL, SEVERITY_META, formatPanamaDateTime } from './utils/seismicFormat';
+import {
+  BULLETIN_LABEL,
+  SEVERITY_META,
+  formatPanamaDateTime,
+  getPanamaDateString,
+} from './utils/seismicFormat';
 
 const ALL_AGENCIES: SeismicAgency[] = ['IGC-UP', 'IGC-X', 'USGS', 'EMSC'];
 
 function getDefaultDates(daysBack: number): { start: string; end: string } {
-  const end = new Date();
-  const start = new Date(Date.now() - daysBack * 86_400_000);
+  const now = Date.now();
   return {
-    start: start.toISOString().slice(0, 10),
-    end: end.toISOString().slice(0, 10),
+    start: getPanamaDateString(now - daysBack * 86_400_000),
+    end: getPanamaDateString(now),
   };
 }
 
@@ -794,6 +798,11 @@ export default function App() {
             esriLayer={esriLayer}
             startDate={startDate}
             endDate={endDate}
+            onChangeDateRange={(s, e) => {
+              setHasCustomDates(true);
+              setStartDate(s);
+              setEndDate(e);
+            }}
             agencyStatuses={agencyStatuses}
             activeAgencies={activeAgencies}
             loading={loading}

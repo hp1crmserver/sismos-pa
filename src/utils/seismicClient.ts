@@ -348,11 +348,11 @@ export async function fetchSeismicFeedClient(options: {
   let startDateMs = Date.now() - 7 * 86_400_000;
   let endDateMs = Date.now();
   if (startDate) {
-    const parsed = Date.parse(`${startDate}T00:00:00.000Z`);
+    const parsed = Date.parse(`${startDate}T00:00:00.000-05:00`);
     if (!Number.isNaN(parsed)) startDateMs = parsed;
   }
   if (endDate) {
-    const parsed = Date.parse(`${endDate}T23:59:59.999Z`);
+    const parsed = Date.parse(`${endDate}T23:59:59.999-05:00`);
     if (!Number.isNaN(parsed)) endDateMs = parsed;
   }
   if (endDateMs < startDateMs) {
@@ -384,7 +384,7 @@ export async function fetchSeismicFeedClient(options: {
       (ev) =>
         ev.magnitude >= minMag &&
         ev.timestamp >= startDateMs &&
-        ev.timestamp <= endDateMs + 86_400_000
+        ev.timestamp <= endDateMs
     )
     .sort((a, b) => b.timestamp - a.timestamp);
 

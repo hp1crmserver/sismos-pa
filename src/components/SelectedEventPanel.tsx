@@ -6,7 +6,6 @@ import {
   SEVERITY_META,
   formatCoordinates,
   formatPanamaDateTime,
-  formatUtcDateTime,
 } from '../utils/seismicFormat';
 import ShareMenuButton from './ShareMenuButton';
 
@@ -133,10 +132,10 @@ export default function SelectedEventPanel({
 
         <div>
           <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-            Hora Universal
+            Zona Horaria
           </div>
-          <div className="text-xs font-medium font-mono tabular-nums text-slate-700 dark:text-slate-300 mt-1.5">
-            {formatUtcDateTime(event.timestamp)}
+          <div className="text-xs font-medium font-mono text-slate-700 dark:text-slate-300 mt-1.5">
+            América/Panamá (Local)
           </div>
         </div>
 

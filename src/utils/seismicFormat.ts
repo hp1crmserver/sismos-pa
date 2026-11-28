@@ -137,6 +137,34 @@ export const ESRI_LAYERS: EsriLayerOption[] = [
 export const ESRI_LABELS_OVERLAY_URL =
   'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}';
 
+export function getPanamaDateString(timestamp: number = Date.now()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Panama',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(timestamp));
+}
+
+export function formatPanamaDate(timestamp: number): string {
+  return new Intl.DateTimeFormat('es-PA', {
+    timeZone: 'America/Panama',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(timestamp));
+}
+
+export function formatPanamaTime(timestamp: number): string {
+  return new Intl.DateTimeFormat('es-PA', {
+    timeZone: 'America/Panama',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  }).format(new Date(timestamp));
+}
+
 export function formatPanamaDateTime(timestamp: number): string {
   return new Intl.DateTimeFormat('es-PA', {
     timeZone: 'America/Panama',
@@ -148,6 +176,14 @@ export function formatPanamaDateTime(timestamp: number): string {
     second: '2-digit',
     hour12: true,
   }).format(new Date(timestamp));
+}
+
+export function parsePanamaDateBoundaryMs(
+  dateStr: string,
+  boundary: 'start' | 'end'
+): number {
+  const timePart = boundary === 'start' ? '00:00:00.000' : '23:59:59.999';
+  return Date.parse(`${dateStr}T${timePart}-05:00`);
 }
 
 export function formatUtcDateTime(timestamp: number): string {

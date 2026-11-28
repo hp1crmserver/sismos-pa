@@ -13,6 +13,8 @@ import {
   SEVERITY_META,
   formatCoordinates,
   formatPanamaDateTime,
+  getPanamaDateString,
+  parsePanamaDateBoundaryMs,
 } from '../utils/seismicFormat';
 import ShareMenuButton from './ShareMenuButton';
 
@@ -48,16 +50,18 @@ export default function HistoryView({
   const pageSize = 25;
 
   const applyDatePreset = (days: number) => {
-    const end = new Date();
-    const start = new Date(Date.now() - days * 86_400_000);
-    onChangeDateRange(start.toISOString().slice(0, 10), end.toISOString().slice(0, 10));
+    const now = Date.now();
+    onChangeDateRange(
+      getPanamaDateString(now - days * 86_400_000),
+      getPanamaDateString(now)
+    );
     setPage(1);
   };
 
   const filteredEvents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const startMs = startDate ? Date.parse(`${startDate}T00:00:00.000Z`) : 0;
-    const endMs = endDate ? Date.parse(`${endDate}T23:59:59.999Z`) : Infinity;
+    const startMs = startDate ? parsePanamaDateBoundaryMs(startDate, 'start') : 0;
+    const endMs = endDate ? parsePanamaDateBoundaryMs(endDate, 'end') : Infinity;
 
     const list = events.filter((ev) => {
       if (ev.timestamp < startMs || ev.timestamp > endMs) return false;
@@ -126,7 +130,7 @@ export default function HistoryView({
     if (!dataUrl) return;
     const link = document.createElement('a');
     link.href = dataUrl;
-    link.download = `reporte-historial-sismico-${new Date().toISOString().slice(0, 10)}.png`;
+    link.download = `reporte-historial-sismico-${getPanamaDateString()}.png`;
     link.click();
   };
 

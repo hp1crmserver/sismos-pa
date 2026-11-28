@@ -6,7 +6,7 @@ import {
   SEVERITY_META,
   formatCoordinates,
   formatPanamaDateTime,
-  formatUtcDateTime,
+  getPanamaDateString,
 } from './seismicFormat';
 
 export function exportSingleEventPdf(event: SeismicEvent, previewDataUrl?: string): void {
@@ -61,7 +61,7 @@ export function exportSingleEventPdf(event: SeismicEvent, previewDataUrl?: strin
     ['Coordenadas Epicentrales', formatCoordinates(event.lat, event.lon)],
     ['Región Geográfica', event.regionCategory],
     ['Fecha y Hora Local (Panamá)', formatPanamaDateTime(event.timestamp)],
-    ['Fecha y Hora Universal (UTC)', formatUtcDateTime(event.timestamp)],
+    ['Zona Horaria Oficial', 'Hora Local de Panamá (America/Panama, UTC-5)'],
     ['Alerta de Tsunami', event.tsunamiAlert ? 'ACTIVA — Verificar boletín PTWC' : 'No emitida'],
     ['Identificador del Evento', event.sourceEventId],
     ['Enlace Oficial', event.url],
@@ -226,5 +226,5 @@ export function exportHistoryReportPdf(
     y += 7.5;
   });
 
-  doc.save(`reporte-sismico-historial-${new Date().toISOString().slice(0, 10)}.pdf`);
+  doc.save(`reporte-sismico-historial-${getPanamaDateString()}.pdf`);
 }

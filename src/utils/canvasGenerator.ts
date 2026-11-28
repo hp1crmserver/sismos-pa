@@ -4,8 +4,9 @@ import {
   BULLETIN_LABEL,
   SEVERITY_META,
   formatCoordinates,
+  formatPanamaDate,
   formatPanamaDateTime,
-  formatUtcDateTime,
+  formatPanamaTime,
 } from './seismicFormat';
 
 export type CardTemplateStyle = 'official-dark' | 'scientific-light' | 'emergency-contrast';
@@ -349,23 +350,23 @@ export async function renderEventCard4x5(
   // Row 1
   ctx.fillStyle = textMuted;
   ctx.font = '600 18px "IBM Plex Mono", monospace';
-  ctx.fillText('HORA LOCAL PANAMÁ (UTC-5)', col1X, panelY + 258);
+  ctx.fillText('FECHA LOCAL (PANAMÁ)', col1X, panelY + 258);
   ctx.fillText('PROFUNDIDAD FOCAL', col2X, panelY + 258);
 
   ctx.fillStyle = textPrimary;
   ctx.font = '700 27px "IBM Plex Mono", monospace';
-  ctx.fillText(formatPanamaDateTime(event.timestamp), col1X, panelY + 298);
+  ctx.fillText(formatPanamaDate(event.timestamp), col1X, panelY + 298);
   ctx.fillText(`${event.depthKm.toFixed(1)} km`, col2X, panelY + 298);
 
   // Row 2
   ctx.fillStyle = textMuted;
   ctx.font = '600 18px "IBM Plex Mono", monospace';
-  ctx.fillText('TIEMPO UNIVERSAL (UTC)', col1X, panelY + 356);
+  ctx.fillText('HORA LOCAL PANAMÁ (UTC-5)', col1X, panelY + 356);
   ctx.fillText('ESTADO / TSUNAMI', col2X, panelY + 356);
 
   ctx.fillStyle = textPrimary;
   ctx.font = '600 24px "IBM Plex Mono", monospace';
-  ctx.fillText(formatUtcDateTime(event.timestamp), col1X, panelY + 394);
+  ctx.fillText(formatPanamaTime(event.timestamp), col1X, panelY + 394);
 
   const tsunamiText = event.tsunamiAlert ? 'ALERTA TSUNAMI ACTIVA' : 'Sin alerta de tsunami';
   ctx.fillStyle = event.tsunamiAlert ? '#EF4444' : textPrimary;

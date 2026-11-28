@@ -314,11 +314,11 @@ async function startServer() {
       let endDateMs = Date.now();
 
       if (typeof req.query.startDate === 'string' && req.query.startDate) {
-        const parsed = Date.parse(`${req.query.startDate}T00:00:00.000Z`);
+        const parsed = Date.parse(`${req.query.startDate}T00:00:00.000-05:00`);
         if (!Number.isNaN(parsed)) startDateMs = parsed;
       }
       if (typeof req.query.endDate === 'string' && req.query.endDate) {
-        const parsed = Date.parse(`${req.query.endDate}T23:59:59.999Z`);
+        const parsed = Date.parse(`${req.query.endDate}T23:59:59.999-05:00`);
         if (!Number.isNaN(parsed)) endDateMs = parsed;
       }
 
@@ -364,7 +364,7 @@ async function startServer() {
         (ev) =>
           ev.magnitude >= minMagParam &&
           ev.timestamp >= startDateMs &&
-          ev.timestamp <= endDateMs + 86_400_000
+          ev.timestamp <= endDateMs
       );
 
       // Sort newest first
