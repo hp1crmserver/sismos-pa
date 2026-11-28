@@ -191,6 +191,7 @@ export function parseIgcUpHtml(html: string): SeismicEvent[] {
     });
   }
 
+  events.sort((a, b) => b.timestamp - a.timestamp);
   return events;
 }
 

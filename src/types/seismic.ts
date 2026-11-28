@@ -51,6 +51,7 @@ export interface AgencyStatus {
   ok: boolean;
   count: number;
   lastUpdated: number;
+  mode?: 'live' | 'snapshot' | 'proxy';
   error?: string;
 }
 

@@ -50,6 +50,7 @@ async function fetchUsgsDirect(
 
     const res = await fetch(`https://earthquake.usgs.gov/fdsnws/event/1/query?${params.toString()}`, {
       signal: controller.signal,
+      cache: 'no-store',
     });
     clearTimeout(timer);
 
@@ -59,7 +60,7 @@ async function fetchUsgsDirect(
 
     return {
       events,
-      status: { source: 'USGS', ok: true, count: events.length, lastUpdated: fetchedAt },
+      status: { source: 'USGS', ok: true, count: events.length, lastUpdated: fetchedAt, mode: 'live' },
     };
   } catch (err) {
     return {
@@ -105,13 +106,14 @@ async function fetchEmscDirect(
 
     const res = await fetch(`https://www.seismicportal.eu/fdsnws/event/1/query?${params.toString()}`, {
       signal: controller.signal,
+      cache: 'no-store',
     });
     clearTimeout(timer);
 
     if (res.status === 204) {
       return {
         events: [],
-        status: { source: 'EMSC', ok: true, count: 0, lastUpdated: fetchedAt },
+        status: { source: 'EMSC', ok: true, count: 0, lastUpdated: fetchedAt, mode: 'live' },
       };
     }
 
@@ -121,7 +123,7 @@ async function fetchEmscDirect(
 
     return {
       events,
-      status: { source: 'EMSC', ok: true, count: events.length, lastUpdated: fetchedAt },
+      status: { source: 'EMSC', ok: true, count: events.length, lastUpdated: fetchedAt, mode: 'live' },
     };
   } catch (err) {
     return {
@@ -137,13 +139,13 @@ async function fetchEmscDirect(
   }
 }
 
-const IGCUP_URL = 'https://sismosgeociencias.up.ac.pa/';
+const IGCUP_BASE_URL = 'https://sismosgeociencias.up.ac.pa/';
 
 async function fetchTextWithTimeout(url: string, timeoutMs: number): Promise<string> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { signal: controller.signal });
+    const res = await fetch(url, { signal: controller.signal, cache: 'no-store' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.text();
   } finally {
@@ -155,7 +157,7 @@ async function fetchIgcUpFromRelay(
   url: string,
   isAllOriginsJson = false
 ): Promise<SeismicEvent[]> {
-  const raw = await fetchTextWithTimeout(url, 7000);
+  const raw = await fetchTextWithTimeout(url, 7500);
   const html = isAllOriginsJson
     ? ((JSON.parse(raw) as { contents?: string }).contents ?? '')
     : raw;
@@ -171,27 +173,29 @@ async function fetchIgcUpFromRelay(
 
 async function fetchIgcUpDirect(): Promise<{ events: SeismicEvent[]; status: AgencyStatus }> {
   const fetchedAt = Date.now();
-  const encoded = encodeURIComponent(IGCUP_URL);
+  // Unique cache-buster ensures public CORS proxies always fetch fresh HTML from IGC-UP
+  const freshTargetUrl = `${IGCUP_BASE_URL}?_=${fetchedAt}`;
+  const encoded = encodeURIComponent(freshTargetUrl);
 
   // 1. Race direct fetch + public CORS relays so fastest live response wins
   try {
     const events = await Promise.any([
-      fetchIgcUpFromRelay(IGCUP_URL, false),
+      fetchIgcUpFromRelay(freshTargetUrl, false),
       fetchIgcUpFromRelay(`https://api.allorigins.win/raw?url=${encoded}`, false),
       fetchIgcUpFromRelay(`https://api.allorigins.win/get?url=${encoded}`, true),
       fetchIgcUpFromRelay(`https://api.codetabs.com/v1/proxy?quest=${encoded}`, false),
       fetchIgcUpFromRelay(`https://api.cors.lol/?url=${encoded}`, false),
-      fetchIgcUpFromRelay(`https://thingproxy.freeboard.io/fetch/${IGCUP_URL}`, false),
+      fetchIgcUpFromRelay(`https://thingproxy.freeboard.io/fetch/${freshTargetUrl}`, false),
     ]);
 
     return {
       events,
-      status: { source: 'IGC-UP', ok: true, count: events.length, lastUpdated: fetchedAt },
+      status: { source: 'IGC-UP', ok: true, count: events.length, lastUpdated: fetchedAt, mode: 'live' },
     };
   } catch {
     // 2. Fallback to GitHub Actions build-time/hourly snapshot if all live relays fail
     try {
-      const res = await fetch(`./data/igcup-snapshot.json?t=${Math.floor(Date.now() / 60000)}`);
+      const res = await fetch(`./data/igcup-snapshot.json?t=${fetchedAt}`, { cache: 'no-store' });
       if (res.ok) {
         const snapshot = (await res.json()) as {
           events?: SeismicEvent[];
@@ -205,6 +209,7 @@ async function fetchIgcUpDirect(): Promise<{ events: SeismicEvent[]; status: Age
               ok: true,
               count: snapshot.events.length,
               lastUpdated: snapshot.fetchedAt || fetchedAt,
+              mode: 'snapshot',
             },
           };
         }

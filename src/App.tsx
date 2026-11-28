@@ -92,6 +92,7 @@ export default function App() {
   const initialDates = useMemo(() => getDefaultDates(7), []);
   const [startDate, setStartDate] = useState<string>(initialDates.start);
   const [endDate, setEndDate] = useState<string>(initialDates.end);
+  const [hasCustomDates, setHasCustomDates] = useState<boolean>(false);
 
   // Seismic data state
   const [events, setEvents] = useState<SeismicEvent[]>([]);
@@ -154,11 +155,21 @@ export default function App() {
       setErrorMsg(null);
 
       try {
+        let queryStart = startDate;
+        let queryEnd = endDate;
+        if (!hasCustomDates) {
+          const latestRange = getDefaultDates(7);
+          queryStart = latestRange.start;
+          queryEnd = latestRange.end;
+          if (queryStart !== startDate) setStartDate(queryStart);
+          if (queryEnd !== endDate) setEndDate(queryEnd);
+        }
+
         const data = await fetchSeismicFeedClient({
           sources: activeAgencies,
           scope,
-          startDate,
-          endDate,
+          startDate: queryStart,
+          endDate: queryEnd,
           minMag: 0,
           forceRefresh,
         });
@@ -201,7 +212,7 @@ export default function App() {
         setLoading(false);
       }
     },
-    [activeAgencies, scope, startDate, endDate, audioSettings, pushVisualAlert]
+    [activeAgencies, scope, startDate, endDate, hasCustomDates, audioSettings, pushVisualAlert]
   );
 
   // Initial & reactive fetch
@@ -392,32 +403,71 @@ export default function App() {
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
           {/* Left: Agencies & Scope */}
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-            <div className="flex items-center gap-1 p-0.5 rounded-md bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Agencias sismológicas">
               {ALL_AGENCIES.map((ag) => {
                 const active = activeAgencies.includes(ag);
                 const status = agencyStatuses.find((s) => s.source === ag);
+
+                let dotClass = 'bg-slate-400';
+                let connLabel = 'Inactiva';
+                let tooltip = `Activar fuente ${ag}`;
+
+                if (active) {
+                  if (loading && !status) {
+                    dotClass = 'bg-sky-500 animate-pulse';
+                    connLabel = 'Conectando';
+                    tooltip = `Consultando ${ag}...`;
+                  } else if (status?.ok && status.mode === 'snapshot') {
+                    dotClass = 'bg-amber-500';
+                    connLabel = 'Respaldo';
+                    tooltip = `${ag} conectado con snapshot (${formatPanamaDateTime(status.lastUpdated)})`;
+                  } else if (status?.ok) {
+                    dotClass = 'bg-emerald-500';
+                    connLabel = 'En línea';
+                    tooltip = `${ag} conectado en vivo (${formatPanamaDateTime(status.lastUpdated)})`;
+                  } else if (status && !status.ok) {
+                    dotClass = 'bg-rose-500';
+                    connLabel = 'Sin red';
+                    tooltip = `Error de conexión en ${ag}: ${status.error || 'no disponible'}`;
+                  } else {
+                    dotClass = 'bg-sky-500';
+                    connLabel = 'Activa';
+                    tooltip = `Filtrar fuente ${ag}`;
+                  }
+                }
+
                 return (
                   <button
                     key={ag}
                     type="button"
                     onClick={() => toggleAgency(ag)}
-                    title={
-                      status && !status.ok
-                        ? `Error de conexión: ${status.error}`
-                        : `Filtrar fuente ${ag}`
-                    }
-                    className={`px-2.5 py-1 text-[11px] font-mono font-semibold rounded transition-colors whitespace-nowrap shrink-0 ${
+                    title={tooltip}
+                    className={`flex items-center gap-2 px-2.5 py-1.5 rounded-md border text-left transition-colors whitespace-nowrap shrink-0 ${
                       active
-                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
-                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                        ? 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800/90 text-slate-900 dark:text-white shadow-xs'
+                        : 'border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                     }`}
                   >
-                    {ag}
-                    {status && active ? (
-                      <span className="ml-1.5 text-[10px] text-slate-400">
-                        {status.ok ? status.count : 'err'}
+                    <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                      {active && status?.ok && status.mode !== 'snapshot' && (
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                      )}
+                      <span className={`relative inline-flex rounded-full h-2 w-2 ${dotClass}`} />
+                    </span>
+
+                    <span className="flex flex-col leading-none">
+                      <span className="text-[11px] font-mono font-bold tracking-tight">
+                        {ag}
+                        {status && active ? (
+                          <span className="ml-1.5 text-[10px] font-semibold text-slate-400 dark:text-slate-400">
+                            {status.ok ? status.count : 'err'}
+                          </span>
+                        ) : null}
                       </span>
-                    ) : null}
+                      <span className="text-[9px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">
+                        {connLabel}
+                      </span>
+                    </span>
                   </button>
                 );
               })}
@@ -663,6 +713,7 @@ export default function App() {
             startDate={startDate}
             endDate={endDate}
             onChangeDateRange={(s, e) => {
+              setHasCustomDates(true);
               setStartDate(s);
               setEndDate(e);
             }}
@@ -687,6 +738,9 @@ export default function App() {
             esriLayer={esriLayer}
             startDate={startDate}
             endDate={endDate}
+            agencyStatuses={agencyStatuses}
+            activeAgencies={activeAgencies}
+            loading={loading}
           />
         )}
       </main>

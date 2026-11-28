@@ -12,11 +12,13 @@ async function main() {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 12000);
-    const res = await fetch(TARGET_URL, {
+    const res = await fetch(`${TARGET_URL}?_=${Date.now()}`, {
       signal: controller.signal,
+      cache: 'no-store',
       headers: {
         'User-Agent': 'GeoAlert-pa/1.2 (+https://sismosgeociencias.up.ac.pa/)',
         Accept: 'text/html,application/xhtml+xml',
+        'Cache-Control': 'no-cache',
       },
     });
     clearTimeout(timer);

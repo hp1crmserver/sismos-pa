@@ -1,6 +1,12 @@
 import { Download, FileDown, Image as ImageIcon } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
-import type { EsriLayerId, SeismicEvent, SeverityLevel } from '../types/seismic';
+import type {
+  AgencyStatus,
+  EsriLayerId,
+  SeismicAgency,
+  SeismicEvent,
+  SeverityLevel,
+} from '../types/seismic';
 import { renderEventCard4x5, renderHistorySummaryImage } from '../utils/canvasGenerator';
 import { exportHistoryReportPdf, exportSingleEventPdf } from '../utils/pdfExporter';
 import { SEVERITY_META, formatPanamaDateTime } from '../utils/seismicFormat';
@@ -11,6 +17,9 @@ interface ReportsViewProps {
   esriLayer: EsriLayerId;
   startDate: string;
   endDate: string;
+  agencyStatuses: AgencyStatus[];
+  activeAgencies: SeismicAgency[];
+  loading: boolean;
 }
 
 export default function ReportsView({
@@ -19,6 +28,9 @@ export default function ReportsView({
   esriLayer,
   startDate,
   endDate,
+  agencyStatuses,
+  activeAgencies,
+  loading,
 }: ReportsViewProps) {
   const hiddenCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [busySingle, setBusySingle] = useState(false);
@@ -259,15 +271,47 @@ export default function ReportsView({
             ).map((ag) => {
               const count = agencyBreakdown[ag.id];
               const pct = Math.round((count / maxAgencyCount) * 100);
+              const isActive = activeAgencies.includes(ag.id);
+              const st = agencyStatuses.find((s) => s.source === ag.id);
+
+              let dotColor = 'bg-slate-400';
+              let statusText = 'Desactivada';
+              let textColor = 'text-slate-500 dark:text-slate-400';
+              if (isActive) {
+                if (loading && !st) {
+                  dotColor = 'bg-sky-500 animate-pulse';
+                  statusText = 'Conectando...';
+                  textColor = 'text-sky-600 dark:text-sky-400';
+                } else if (st?.ok && st.mode === 'snapshot') {
+                  dotColor = 'bg-amber-500';
+                  statusText = 'Respaldo local';
+                  textColor = 'text-amber-600 dark:text-amber-400';
+                } else if (st?.ok) {
+                  dotColor = 'bg-emerald-500';
+                  statusText = 'Conectado';
+                  textColor = 'text-emerald-600 dark:text-emerald-400';
+                } else if (st && !st.ok) {
+                  dotColor = 'bg-rose-500';
+                  statusText = 'Sin conexión';
+                  textColor = 'text-rose-600 dark:text-rose-400';
+                }
+              }
+
               return (
-                <div key={ag.id} className="space-y-1">
-                  <div className="flex items-center justify-between text-xs font-mono">
+                <div key={ag.id} className="space-y-1.5 rounded-md border border-slate-100 dark:border-slate-800/80 p-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
                     <span className="font-semibold text-slate-700 dark:text-slate-200">
                       {ag.label}
                     </span>
-                    <span className="tabular-nums text-slate-700 dark:text-slate-300">
-                      {count} eventos
-                    </span>
+                    <div className="flex items-center gap-3">
+                      <span className={`inline-flex items-center gap-1.5 text-[11px] font-semibold ${textColor}`}>
+                        <span className={`h-2 w-2 rounded-full ${dotColor}`} aria-hidden="true" />
+                        {statusText}
+                      </span>
+                      <span className="tabular-nums text-slate-700 dark:text-slate-300">
+                        {count} eventos
+                      </span>
+                    </div>
                   </div>
                   <div className="h-2 w-full rounded bg-slate-100 dark:bg-slate-800 overflow-hidden">
                     <div

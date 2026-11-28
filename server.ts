@@ -34,11 +34,13 @@ async function fetchIgcUpEvents(): Promise<{ events: SeismicEvent[]; status: Age
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8500);
-    const res = await fetch('https://sismosgeociencias.up.ac.pa/', {
+    const res = await fetch(`https://sismosgeociencias.up.ac.pa/?_=${fetchedAt}`, {
       signal: controller.signal,
+      cache: 'no-store',
       headers: {
-        'User-Agent': 'SismoAlerta-Monitor/1.0 (+https://geociencias.up.ac.pa/)',
+        'User-Agent': 'SismoAlerta-Monitor/1.2 (+https://geociencias.up.ac.pa/)',
         Accept: 'text/html,application/xhtml+xml',
+        'Cache-Control': 'no-cache',
       },
     });
     clearTimeout(timer);
@@ -57,6 +59,7 @@ async function fetchIgcUpEvents(): Promise<{ events: SeismicEvent[]; status: Age
         ok: true,
         count: events.length,
         lastUpdated: fetchedAt,
+        mode: 'live',
       },
     };
   } catch (err) {
@@ -105,7 +108,8 @@ async function fetchUsgsEvents(
     const url = `https://earthquake.usgs.gov/fdsnws/event/1/query?${params.toString()}`;
     const res = await fetch(url, {
       signal: controller.signal,
-      headers: { 'User-Agent': 'SismoAlerta-Monitor/1.0' },
+      cache: 'no-store',
+      headers: { 'User-Agent': 'SismoAlerta-Monitor/1.2' },
     });
     clearTimeout(timer);
 
@@ -123,6 +127,7 @@ async function fetchUsgsEvents(
         ok: true,
         count: events.length,
         lastUpdated: fetchedAt,
+        mode: 'live',
       },
     };
   } catch (err) {
@@ -170,7 +175,8 @@ async function fetchEmscEvents(
     const url = `https://www.seismicportal.eu/fdsnws/event/1/query?${params.toString()}`;
     const res = await fetch(url, {
       signal: controller.signal,
-      headers: { 'User-Agent': 'SismoAlerta-Monitor/1.0' },
+      cache: 'no-store',
+      headers: { 'User-Agent': 'SismoAlerta-Monitor/1.2' },
     });
     clearTimeout(timer);
 
@@ -182,6 +188,7 @@ async function fetchEmscEvents(
           ok: true,
           count: 0,
           lastUpdated: fetchedAt,
+          mode: 'live',
         },
       };
     }
@@ -200,6 +207,7 @@ async function fetchEmscEvents(
         ok: true,
         count: events.length,
         lastUpdated: fetchedAt,
+        mode: 'live',
       },
     };
   } catch (err) {
