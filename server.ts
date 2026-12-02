@@ -39,7 +39,7 @@ async function fetchIgcUpEvents(): Promise<{ events: SeismicEvent[]; status: Age
       signal: controller.signal,
       cache: 'no-store',
       headers: {
-        'User-Agent': 'SismoAlerta-Monitor/1.3 (+https://geociencias.up.ac.pa/)',
+        'User-Agent': 'SismoAlerta-Monitor/1.4 (+https://geociencias.up.ac.pa/)',
         Accept: 'text/html,application/xhtml+xml',
         'Cache-Control': 'no-cache',
       },
@@ -86,7 +86,7 @@ async function fetchIgcXEvents(): Promise<{ events: SeismicEvent[]; status: Agen
       signal: controller.signal,
       cache: 'no-store',
       headers: {
-        'User-Agent': 'GeoAlert-pa/1.3 (+https://x.com/igcpanamaup)',
+        'User-Agent': 'GeoAlert-pa/1.4 (+https://x.com/igcpanamaup)',
         Accept: 'text/plain, text/markdown',
         'Cache-Control': 'no-cache',
       },
@@ -160,7 +160,7 @@ async function fetchUsgsEvents(
     const res = await fetch(url, {
       signal: controller.signal,
       cache: 'no-store',
-      headers: { 'User-Agent': 'SismoAlerta-Monitor/1.3' },
+      headers: { 'User-Agent': 'SismoAlerta-Monitor/1.4' },
     });
     clearTimeout(timer);
 
@@ -227,7 +227,7 @@ async function fetchEmscEvents(
     const res = await fetch(url, {
       signal: controller.signal,
       cache: 'no-store',
-      headers: { 'User-Agent': 'SismoAlerta-Monitor/1.3' },
+      headers: { 'User-Agent': 'SismoAlerta-Monitor/1.4' },
     });
     clearTimeout(timer);
 

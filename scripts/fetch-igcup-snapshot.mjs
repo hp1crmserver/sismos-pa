@@ -16,7 +16,7 @@ async function fetchIgcUpSnapshot() {
       signal: controller.signal,
       cache: 'no-store',
       headers: {
-        'User-Agent': 'GeoAlert-pa/1.3 (+https://sismosgeociencias.up.ac.pa/)',
+        'User-Agent': 'GeoAlert-pa/1.4 (+https://sismosgeociencias.up.ac.pa/)',
         Accept: 'text/html,application/xhtml+xml',
         'Cache-Control': 'no-cache',
       },
@@ -63,7 +63,7 @@ async function fetchIgcXSnapshot() {
       signal: controller.signal,
       cache: 'no-store',
       headers: {
-        'User-Agent': 'GeoAlert-pa/1.3 (+https://x.com/igcpanamaup)',
+        'User-Agent': 'GeoAlert-pa/1.4 (+https://x.com/igcpanamaup)',
         Accept: 'text/plain, text/markdown',
         'Cache-Control': 'no-cache',
       },

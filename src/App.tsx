@@ -404,7 +404,7 @@ export default function App() {
             </svg>
             <span>GeoAlert-pa</span>
             <span className="text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400">
-              v1.3
+              v1.4
             </span>
           </a>
 
@@ -812,13 +812,18 @@ export default function App() {
 
       {/* Quiet Footer */}
       <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B111D] py-4 mt-6">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-          <span>
-            Fuentes sismológicas: IGC-UP · IGC-X (@igcpanamaup) · USGS · EMSC · Cartografía base Esri
-          </span>
-          <span className="font-mono">
-            GeoAlert-pa v1.3 · Hora oficial de referencia: América/Panamá (UTC-5)
-          </span>
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 flex flex-col gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-2">
+            <span>
+              Fuentes sismológicas: IGC-UP · IGC-X (@igcpanamaup) · USGS · EMSC · Cartografía base Esri
+            </span>
+            <span className="font-mono">
+              GeoAlert-pa v1.4 · Hora oficial de referencia: América/Panamá (UTC-5)
+            </span>
+          </div>
+          <div className="text-center sm:text-left text-[11px] font-medium text-slate-600 dark:text-slate-300">
+            Desarrollado por HP1CRM y potenciado con herramientas de IA.
+          </div>
         </div>
       </footer>
 
